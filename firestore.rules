@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isApproved() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.paymentStatus == 'approved';
+    }
+
+    // Users: solo puedes leer tu propio perfil (o el admin todos)
+    match /users/{userId} {
+      // Leer tu propio perfil siempre (necesario para que isApproved() funcione sin bucle)
+      // Leer perfiles ajenos solo si ya estás aprobado
+      allow read: if request.auth != null &&
+        (request.auth.uid == userId || isApproved() || isAdmin());
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && (request.auth.uid == userId || isAdmin());
+    }
+
+    // Matches: todos los aprobados pueden leer, solo admin escribe
+    match /matches/{matchId} {
+      allow read: if isApproved() || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Predictions: aprobados leen todas (para mostrar tabla), solo tu propio userId escribe
+    match /predictions/{predId} {
+      allow read: if isApproved() || isAdmin();
+      allow create, update: if request.auth != null &&
+        request.resource.data.userId == request.auth.uid &&
+        isApproved();
+      allow delete: if request.auth != null &&
+        resource.data.userId == request.auth.uid &&
+        isApproved();
+      allow write: if isAdmin();
+    }
+
+    // Settings (info de pago): todos los auth pueden leer, solo admin escribe
+    match /settings/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+  }
+}
